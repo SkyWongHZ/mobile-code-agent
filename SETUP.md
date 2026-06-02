@@ -19,6 +19,7 @@ Create `~/.mobile-code/config`:
 ```sh
 TELEGRAM_BOT_TOKEN="123456:ABC..."
 TELEGRAM_CHAT_ID="<your numeric Telegram user id>"
+TELEGRAM_PROXY="http://127.0.0.1:7890" # optional, needed when Mac cannot reach api.telegram.org directly
 WORKER_TIMEOUT="20m"
 ```
 

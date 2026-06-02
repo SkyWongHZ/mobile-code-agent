@@ -21,10 +21,13 @@
   "dependencies": {
     "commander": "^14.0.3",
     "execa": "^9.6.1",
-    "grammy": "^1.43.0"
+    "grammy": "^1.43.0",
+    "https-proxy-agent": "^9.0.0",
+    "node-fetch": "^2.7.0"
   },
   "devDependencies": {
     "@types/node": "^25.9.1",
+    "@types/node-fetch": "^2.6.13",
     "tsup": "^8.5.1",
     "tsx": "^4.22.4",
     "typescript": "^6.0.3"

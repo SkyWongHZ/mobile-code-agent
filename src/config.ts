@@ -5,6 +5,7 @@ export interface MobileCodeConfig {
   telegramBotToken: string;
   telegramChatId: string;
   workerTimeoutMs: number;
+  telegramProxy: string | null;
 }
 
 const defaultWorkerTimeoutMs = 20 * 60 * 1000;
@@ -88,5 +89,11 @@ export function readConfig(): MobileCodeConfig {
     telegramBotToken,
     telegramChatId,
     workerTimeoutMs: parseDurationMs(parsed.WORKER_TIMEOUT),
+    telegramProxy:
+      parsed.TELEGRAM_PROXY ||
+      parsed.HTTPS_PROXY ||
+      parsed.HTTP_PROXY ||
+      parsed.ALL_PROXY ||
+      null,
   };
 }

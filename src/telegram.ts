@@ -1,4 +1,6 @@
 import { appendFileSync } from "node:fs";
+import { HttpsProxyAgent } from "https-proxy-agent";
+import nodeFetch from "node-fetch";
 import { Bot } from "grammy";
 import type { MobileCodeConfig } from "./config.js";
 
@@ -16,12 +18,23 @@ function truncateTelegram(text: string): string {
   return `${text.slice(0, telegramLimit - suffix.length)}${suffix}`;
 }
 
+function proxyFetch(proxyUrl: string): typeof nodeFetch {
+  const agent = new HttpsProxyAgent(proxyUrl);
+  return ((url: unknown, init: unknown) =>
+    nodeFetch(url as never, {
+      ...(init as Record<string, unknown>),
+      agent,
+    } as never)) as unknown as typeof nodeFetch;
+}
+
 export async function sendTelegramMessage(
   config: MobileCodeConfig,
   body: string,
   logPath: string,
 ): Promise<void> {
-  const bot = new Bot(config.telegramBotToken);
+  const bot = new Bot(config.telegramBotToken, {
+    client: config.telegramProxy ? { fetch: proxyFetch(config.telegramProxy) } : undefined,
+  });
   const text = truncateTelegram(body);
   let lastError: unknown;
 
