@@ -1,0 +1,32 @@
+{
+  "name": "mobile-code",
+  "version": "1.0.0",
+  "description": "Phone-triggered local Claude Code runner for Hermes Gateway.",
+  "type": "module",
+  "bin": {
+    "mobile-code": "dist/mobile-code.js"
+  },
+  "main": "dist/mobile-code.js",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsup && chmod +x dist/mobile-code.js",
+    "dev": "tsx src/cli.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "MIT",
+  "dependencies": {
+    "commander": "^14.0.3",
+    "execa": "^9.6.1",
+    "grammy": "^1.43.0"
+  },
+  "devDependencies": {
+    "@types/node": "^25.9.1",
+    "tsup": "^8.5.1",
+    "tsx": "^4.22.4",
+    "typescript": "^6.0.3"
+  }
+}
