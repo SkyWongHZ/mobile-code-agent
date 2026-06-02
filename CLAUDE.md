@@ -9,15 +9,15 @@ Chain: **phone (Telegram) → Hermes Gateway (runs on the Mac) → `mobile-code 
 
 Hermes is only the message entry + router; the real coding is still done by the local `claude` CLI ("模式二/Mode 2"). Hermes parses the natural-language message and invokes `mobile-code`.
 
-## Status: pre-implementation
+## Status: implemented MVP
 
-There is **no code yet** — only three planning docs that are the source of truth. Read them before writing code:
+The repository now contains the TypeScript CLI implementation. The original planning docs are still useful context:
 - `mvp-spec.md` — requirements & design (the authoritative spec)
 - `implementation-plan.md` — step-by-step build order + pitfalls
 - `acceptance.md` — verification checklists (Phase 0 P0-*, Phase 1 P1-*)
 
 **Build in phases, do not implement everything at once** (`mvp-spec.md` §2.1):
-- **Phase 0 (walking skeleton):** `mobile-code ping` + a synchronous `mobile-code echo <task>` that runs `claude -p` directly. Purpose: validate three integration assumptions through real Telegram/Hermes before building anything else — **H1** Hermes routes the message to `mobile-code`, **H2** detach returns immediately (doesn't hang Hermes), **H3** `claude` runs under launchd/detached without auth failure or interactive-prompt hang.
+- **Phase 0 (walking skeleton):** `mobile-code ping` + a synchronous `mobile-code echo <task>` that runs `claude -p` directly, plus `mobile-code detach-probe` to verify detached stdio behavior. Purpose: validate three integration assumptions through real Telegram/Hermes before building anything else — **H1** Hermes routes the message to `mobile-code`, **H2** detach returns immediately (doesn't hang Hermes), **H3** `claude` runs under launchd/detached without auth failure or interactive-prompt hang.
 - **Phase 1:** the rest (async worker + push, lock, branch, tiers, commit/push, log).
 
 ## Planned commands (once scaffolded per the spec)
@@ -43,13 +43,14 @@ ln -sf "$PWD/dist/mobile-code.js" ~/.local/bin/mobile-code   # put on PATH (wher
 
 **Why the async/detach design exists (non-obvious, don't undo it):** Hermes kills any agent turn after `HERMES_AGENT_TIMEOUT` (default 600s), and its terminal tool hangs if a background process holds file descriptors (upstream bug #8340). Therefore the worker MUST be spawned `detached`, with **all stdio redirected to the log file** + `.unref()` — never leave an fd attached to the parent.
 
-Planned module split (`src/`): `cli.ts` (commander entry: run / commit / push / log / __worker), `projects.ts` (alias→repo path; add a project here), `tiers.ts` (permission tier → `claude` flags), `worker.ts` (the detached worker), `lock.ts` (per-repo lock), `telegram.ts` (grammy sendMessage + 4096 truncation + retry), `config.ts` (reads `~/.mobile-code/config`).
+Current module split (`src/`): `cli.ts` (commander entry: run / commit / push / log / __worker), `projects.ts` (alias→repo path; add a project here), `tiers.ts` (permission tier → `claude` flags), `worker.ts` (the detached worker), `lock.ts` (per-repo lock), `jobs.ts` (atomic job id + metadata), `telegram.ts` (grammy sendMessage + 4096 truncation + retry), `config.ts` (reads `~/.mobile-code/config`), `paths.ts` (runtime paths).
 
-**Runtime state lives outside the repo** in `~/.mobile-code/`: `config` (Telegram `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID`, mode 600), `logs/<job>.log`, `locks/<repo>.lock`.
+**Runtime state lives outside the repo** in `~/.mobile-code/`: `config` (Telegram `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID`, mode 600), `logs/<job>.log`, `jobs/<job>.json`, `locks/<repo>.lock`, `job-counter`.
 
 ## Conventions & safety model that constrain implementation
 
 - **Permission tiers are an allowlist (deny-by-default), not a denylist.** Tier 2 (default, "can edit, can't commit") passes an explicit `--allowedTools` list and does **not** allow bare `Bash`, so `git commit/push`, `rm`, `sudo`, `curl`, `ssh` are implicitly rejected. Do not "simplify" this back to allowing `Bash` + a denylist — that's bypassable and was deliberately changed (`mvp-spec.md §4.2`). This is a guardrail, not a sandbox.
+- Tier 2 deliberately does **not** allow broad `Bash(npm run:*)`; it only allows `npm test`, `npm run test:*`, and `npm run build` patterns.
 - **commit and push are separate, explicitly-confirmed subcommands.** A `run` task only edits files; the user confirms `mobile-code commit` from their phone, then separately `mobile-code push`. The agent has no authority to commit/push during a task.
 - **Each task runs on a `mobile/<job>` branch** (isolation/rollback), not the user's current branch.
 - **The worker must never fail silently** — wrap it in try/catch/finally so every outcome (success, failure, timeout, exception) still pushes one Telegram message; `sendMessage` retries, and on total failure writes the body into the job log.

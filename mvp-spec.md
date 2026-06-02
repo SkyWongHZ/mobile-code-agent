@@ -44,8 +44,9 @@
 
 **Phase 0 — Walking Skeleton(最薄端到端,目标:链路活着):**
 1. `mobile-code ping` → 只回一句固定话(验证 Hermes 能调到脚本 + launchd PATH 含 `~/.local/bin`)
-2. `mobile-code echo "<task>"` → **同步**直接 `claude -p "<task>"` 把 stdout 原样返回(暂不 detach、不推送、不开分支、不加锁)
-3. 用 Telegram 实跑,确认打通:**手机 → Hermes 理解并调脚本 → claude 执行 → 结果回到聊天**
+2. `mobile-code echo "<task>"` → **同步**直接 `claude -p "<task>"` 把 stdout 原样返回(暂不推送、不开分支、不加锁)
+3. `mobile-code detach-probe` → detached 子进程写 probe 日志,父进程秒回(专门验证 #8340 fd 挂死风险)
+4. 用 Telegram 实跑,确认打通:**手机 → Hermes 理解并调脚本 → claude 执行 → 结果回到聊天**
 
 **Phase 0 必须验证的 3 个假设(任何一个不成立,后面都白做):**
 - **H1 路由**:Hermes 真能把自然语言正确解析并调到 `mobile-code …`(不行就得改用更显式的话术/别名约定)
@@ -82,8 +83,10 @@ mobile-code-agent/
 │  ├─ tiers.ts           # 权限档→claude 参数(白名单)
 │  ├─ worker.ts          # __worker:开分支、跑 claude、收集结果、保证推 Telegram
 │  ├─ lock.ts            # 每仓库锁(防并发改坏工作区)
+│  ├─ jobs.ts            # 原子 job id + job metadata
 │  ├─ telegram.ts        # grammy 封装 sendMessage(+4096 截断 + 重试)
-│  └─ config.ts          # 读 ~/.mobile-code/config(token/chat id)
+│  ├─ config.ts          # 读 ~/.mobile-code/config(token/chat id)
+│  └─ paths.ts           # ~/.mobile-code 运行时路径
 └─ dist/mobile-code.js   # 构建产物(可执行)
 ```
 
@@ -109,7 +112,7 @@ mobile-code log <job#>                     # 查某个后台任务的完整日�
 1. commander 解析 `-t`(默认 2)、项目别名、任务文本
 2. 别名 → 仓库路径(`projects.ts` 查表;未知别名报错非零退出),校验目录存在
 3. **抢仓库锁(#2)**:`~/.mobile-code/locks/<repo>.lock`(存当前 job# + pid)。已被占用 → 不启动,秒回「该仓库 job#x 正在跑,稍后再试」并退出。锁内含 pid,进程已死则视为陈旧锁可抢
-4. 生成 `job#`(短自增 id,见 4.7),日志路径 `~/.mobile-code/logs/<job>.log`
+4. 原子生成 `job#`(短自增 id,见 4.7),日志路径 `~/.mobile-code/logs/<job>.log`,元数据路径 `~/.mobile-code/jobs/<job>.json`
 5. **立刻 detach**:`spawn(process.execPath, [__filename, "__worker", job, tier, repo, task], { detached: true, stdio: ["ignore", logFd, logFd] }).unref()`
    - ⚠️ stdio 全部指向文件/`ignore` + `unref()`,不占 fd、不挂父进程,规避 #8340 终端挂死
 6. 主进程**秒回** stdout:`已受理 job#<id>,跑完推 Telegram。查日志:mobile-code log <id>`(Hermes 把这句贴回聊天,远低于 600s 超时)
@@ -135,7 +138,7 @@ mobile-code log <job#>                     # 查某个后台任务的完整日�
 | 档 | 语义 | claude 参数 |
 |---|---|---|
 | 1 | 只读 | `--permission-mode plan` `--allowedTools "Read Grep Glob Bash(ls:*) Bash(cat:*) Bash(rg:*) Bash(git status:*) Bash(git diff:*) Bash(git log:*) Bash(npm test:*) Bash(pnpm test:*)"` |
-| 2 (默认) | 可改不可提交 | `--permission-mode acceptEdits` `--allowedTools "Read Edit Write Grep Glob Bash(npm test:*) Bash(npm run:*) Bash(pnpm test:*) Bash(node:*) Bash(git add:*) Bash(git status:*) Bash(git diff:*) Bash(git log:*) Bash(ls:*) Bash(cat:*) Bash(rg:*) Bash(mkdir:*) Bash(mv:*)"`(**不放行裸 `Bash`**,因此 `git commit/push`、`rm`、`sudo`、`curl`、`ssh` 等自动被拒) |
+| 2 (默认) | 可改不可提交 | `--permission-mode acceptEdits` `--allowedTools "Read Edit Write Grep Glob Bash(npm test:*) Bash(npm run test:*) Bash(npm run build:*) Bash(pnpm test:*) Bash(node:*) Bash(git status:*) Bash(git diff:*) Bash(git log:*) Bash(ls:*) Bash(cat:*) Bash(rg:*) Bash(mkdir:*) Bash(mv:*)"`(**不放行裸 `Bash`** 和泛化 `npm run:*`,因此 `git commit/push`、`rm`、`sudo`、`curl`、`ssh` 等自动被拒) |
 
 > ⚠️ **诚实声明:这是 guardrail,不是 sandbox。** claude 的工具白名单能挡住绝大多数误操作,但不是真正的安全隔离边界(模型理论上仍可能用放行命令做意外的事)。要真隔离需上容器或 codex `--sandbox`——留迭代二。当前靠「白名单 + 仓库锁 + 工作分支 + 推送需确认 + Hermes 用户白名单」多层兜底。
 > 提交只能走 `mobile-code commit`(你「确认提交」时 Hermes 调它)。多值空格分隔,脚本内用数组传参。
@@ -180,7 +183,7 @@ mobile-code log <job#>                     # 查某个后台任务的完整日�
 
 ### 4.6 异步通知(做法 A)
 
-**配置文件 `~/.mobile-code/config`**(shell 可 source,权限 600):
+**配置文件 `~/.mobile-code/config`**(dotenv 风格文本,由 TypeScript 直接解析,权限 600):
 ```sh
 TELEGRAM_BOT_TOKEN="123456:ABC..."   # 复用 Hermes 那个 bot 的 token
 TELEGRAM_CHAT_ID="<你的数字 user id>"  # 与 bot 私聊时 chat id = user id
@@ -214,7 +217,7 @@ grammy 处理转义,无需手拼 JSON。
 - **仓库锁(#2):** `~/.mobile-code/locks/<repo>.lock`。run 启动时抢锁,worker `finally` 释放;锁含 pid,陈旧锁(进程已死)可抢。同一仓库同时只跑一个任务,杜绝并发改坏工作区。不同仓库互不影响。
 - **工作分支(#6):** 每个 run 任务在 `mobile/<job>` 分支上改,起始 `branch`+`HEAD` 记入 log。好处:改动隔离、`git switch -` 一键回原分支、不满意删分支即可、后续可直接基于它发 PR。
 - **提交范围(#5):** MVP commit 用 `git add -A`(测试仓库干净够用),但**先 `git status` 回显**让你看清范围。迭代二改为 worker 记录 `git diff --name-only` 的本任务文件清单,commit 时只 add 这些,避免误纳预存改动。
-- **job id(#4.7):** 短自增 id(读 `~/.mobile-code/logs/` 现有最大值 +1),方便手机端 `mobile-code log <id>` 打字;`mobile-code log`(不带参)= 最近一个。
+- **job id(#4.7):** 短自增 id,通过 `~/.mobile-code/job-counter` 原子生成,方便手机端 `mobile-code log <id>` 打字;每个 job 另写 `~/.mobile-code/jobs/<job>.json`;`mobile-code log`(不带参)= 最近一个。
 
 ## 5. 安全
 

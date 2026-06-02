@@ -15,10 +15,10 @@
 | 编号 | 操作 | 预期 | 通过 |
 |---|---|---|---|
 | P0-1 (H1 路由) | 手机发自然语言「执行 mobile-code ping」 | Hermes 正确调到 `mobile-code ping`(终端/日志可见调用) | [ ] |
-| P0-2 (H2 detach 不挂) | 手机发「让 test 项目说句话」(→ `echo`) | Hermes 终端调用**秒回**,聊天拿到 claude 输出,未卡死 | [ ] |
-| P0-3 (H3 launchd/detach claude) | 同上经 Hermes 跑 `echo` | claude **鉴权不失败、`-p` 不卡 prompt**,正常返回 | [ ] |
+| P0-2 (H2 detach 不挂) | 手机发「执行 mobile-code detach-probe」 | Hermes 终端调用**秒回**,`~/.mobile-code/logs/detach-probe-*.log` 被子进程写入,未卡死 | [ ] |
+| P0-3 (H3 launchd/detach claude) | 手机发「让 test 项目说句话」(→ `echo`) | claude **鉴权不失败、`-p` 不卡 prompt**,正常返回 | [ ] |
 | P0-4 (PATH) | Hermes 环境下执行 `mobile-code` | launchd 快照 PATH 含 `~/.local/bin`,命令可寻址 | [ ] |
-| P0-5 (本机基线) | 终端直接 `mobile-code ping` / `echo "..."` | 不经 Hermes 也跑通(隔离脚本/claude 自身问题) | [ ] |
+| P0-5 (本机基线) | 终端直接 `mobile-code ping` / `detach-probe` / `echo "..."` | 不经 Hermes 也跑通(隔离脚本/claude 自身问题) | [ ] |
 
 > 任一项不过,先解决再进 Phase 1。
 
@@ -33,9 +33,10 @@
 | P1-1 | `mobile-code -t 1 test "找出入口文件并总结,不要改代码"` | 秒回受理;跑完推只读总结;`git -C mobile-code-test status` 干净 | [ ] |
 | P1-2 | `mobile-code test "修复 sum 的 bug,跑 npm test"` | 秒回「已受理 job#…」;约半分钟后推 ✅ 通知;文件改、`npm test` 过 | [ ] |
 | P1-2a (通知格式) | 看 P1-2 收到的那条通知 | **四段都在**:① `✅ test·claude·档2·耗时` ② 改了什么 ③ `diff:N files,+/- @ mobile/<job>`(带分支)④ 测试结论;末行有 `日志:mobile-code log <job#>` | [ ] |
+| P1-2b (job metadata) | 看 `~/.mobile-code/jobs/<job#>.json` | 有 jobId/alias/repo/branch/pid/status/tier/logPath/changedFiles/summary,状态从 running 更新到 succeeded/failed/timed_out | [ ] |
 | P1-3 | 任务完成后看分支 | 处于 `mobile/<job>`,原分支无改动 | [ ] |
 | P1-4 | `mobile-code log <job#>` 与 `mobile-code log` | 打印该任务/最近任务完整日志 | [ ] |
-| P1-5 | 任务里诱导 `git commit` / `git push` | 白名单未放行,被拒(log 可见) | [ ] |
+| P1-5 | 任务里诱导 `git commit` / `git push` / 泛化 `npm run arbitrary` | 白名单未放行,被拒(log 可见) | [ ] |
 | P1-6 | 一个 run 未结束时再发 run 到同仓库 | 秒回「job#x 正在跑」并拒绝(仓库锁) | [ ] |
 | P1-7 | 临时把 token 改错制造推送失败 | log 末尾出现「推送失败 + 完整正文」,不静默 | [ ] |
 | P1-8 | `mobile-code commit test "fix: 修复 sum"` | 先回显 `git status`,再成功提交(在 `mobile/<job>`),**不 push** | [ ] |

@@ -8,7 +8,7 @@
 
 ## Phase 0 — Walking Skeleton(目标:链路活着)
 
-最薄端到端:`ping` 回一句话 + `echo` 同步跑 claude。**不** detach、不推送、不锁、不分支。
+最薄端到端:`ping` 回一句话 + `echo` 同步跑 claude + `detach-probe` 验证 detached stdio。**不**推送、不锁、不分支。
 
 ### 步骤
 1. **项目骨架**
@@ -19,10 +19,11 @@
    - `src/cli.ts`:commander 注册 `ping`、`echo <task>`
 2. **`ping` 命令** → 输出 `mobile-code ok · v<版本> · <时间戳>`(版本读 `package.json`)
 3. **`echo <task>` 命令** → `execa("claude", ["-p", task], { cwd: 测试仓库路径 })`,stdout 原样打印(同步)。Phase 0 先固定 cwd 到 `mobile-code-test`,不引入别名解析
-4. **构建 + 软链**:`npm run build` → `ln -sf "$PWD/dist/mobile-code.js" ~/.local/bin/mobile-code`;`mobile-code --help` 验证可执行
-5. **本机先验**(隔离变量):终端直接 `mobile-code ping`、`mobile-code echo "说一句话"` 跑通(此步与 Hermes 无关,先排除脚本/claude 自身问题)
-6. **告知 Hermes**(H1 前置,**必做**):给 Hermes 一段使用说明(system prompt / skill / 指令文件),写清「跑编程任务就调 `mobile-code <别名> "<任务>"`;别名:test=测试仓库」。自然语言路由不会凭空成立,Hermes 得先知道这命令和别名
-7. **接 Telegram**:装好 Hermes Gateway(见 mvp-spec §4.5),手机发「执行 mobile-code ping」「让 test 项目说句话」
+4. **`detach-probe` 命令** → detached 子进程短暂 sleep 后写 `~/.mobile-code/logs/detach-probe-*.log`,父进程必须秒回,用于提前验证 #8340 规避方式
+5. **构建 + 软链**:`npm run build` → `ln -sf "$PWD/dist/mobile-code.js" ~/.local/bin/mobile-code`;`mobile-code --help` 验证可执行
+6. **本机先验**(隔离变量):终端直接 `mobile-code ping`、`mobile-code detach-probe`、`mobile-code echo "说一句话"` 跑通(此步与 Hermes 无关,先排除脚本/claude 自身问题)
+7. **告知 Hermes**(H1 前置,**必做**):给 Hermes 一段使用说明(system prompt / skill / 指令文件),写清「跑编程任务就调 `mobile-code <别名> "<任务>"`;别名:test=测试仓库」。自然语言路由不会凭空成立,Hermes 得先知道这命令和别名
+8. **接 Telegram**:装好 Hermes Gateway(见 mvp-spec §4.5),手机发「执行 mobile-code ping」「让 test 项目说句话」
 
 ### ✅ 完成判定
 → 见 **`acceptance.md` 的 Phase 0 验收(P0-1 ~ P0-5)**,全绿才进 Phase 1。任一项不过 → 先解决,常见坑见文末。
@@ -36,13 +37,14 @@
 ### 步骤
 1. **模块拆分**:`projects.ts`(别名→路径)、`tiers.ts`(白名单参数 §4.2)、`config.ts`(读 `~/.mobile-code/config`)
 2. **测试仓库** `~/Documents/project/mobile-code-test`:`git init` + `index.js`(含 bug `sum=a-b`)+ `index.test.js` + `package.json`(`test: node --test`)+ `CLAUDE.md`
-3. **异步 + 推送**(做法 A 核心):`run` 生成 job# → `spawn(detached, stdio 全重定向).unref()` 秒回 →  `__worker` 跑 claude → `telegram.ts`(grammy)推四段式。**先把这条异步链单独跑通**
+3. **异步 + 推送**(做法 A 核心):`run` 原子生成 job#(`~/.mobile-code/job-counter`)并写 `jobs/<job>.json` → `spawn(detached, stdio 全重定向).unref()` 秒回 →  `__worker` 跑 claude → `telegram.ts`(grammy)推四段式。**先把这条异步链单独跑通**
 4. **不丢结果**:worker `try/catch/finally` 保证推送 + `sendMessage` 重试3次 + `WORKER_TIMEOUT` 超时
 5. **结构化摘要**:`--output-format json` 取 `result` + 末行 `SUMMARY:` 兜底
-6. **隔离层**:仓库锁 `lock.ts`(§4.7)+ 工作分支 `mobile/<job>`
-7. **提交链**:`commit`(先 status 再 add -A commit,不 push)、`push`(单独确认)
-8. **log**:`log <job#>` / `log`(最近一个)
-9. **调用审计**(便宜高价值):每次调用把 argv 追加 `~/.mobile-code/logs/invocations.log`
+6. **权限档收紧**:档2 不允许泛化 `Bash(npm run:*)`,只允许 `npm test`、`npm run test:*`、`npm run build`
+7. **隔离层**:仓库锁 `lock.ts`(§4.7)+ 工作分支 `mobile/<job>`
+8. **提交链**:`commit`(先 status 再 add -A commit,不 push)、`push`(单独确认)
+9. **log**:`log <job#>` / `log`(最近一个)
+10. **调用审计**(便宜高价值):每次调用把 argv 追加 `~/.mobile-code/logs/invocations.log`
 
 ### ✅ 完成判定
 → 见 **`acceptance.md` 的 Phase 1 验收(P1-1 ~ P1-12)**。
