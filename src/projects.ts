@@ -8,6 +8,7 @@ export interface Project {
 
 const projects: Record<string, string> = {
   test: defaultTestRepo,
+  "mini-agent": "/Users/sky_wang/Documents/project/mini-agent",
 };
 
 export function resolveProject(alias: string): Project {
