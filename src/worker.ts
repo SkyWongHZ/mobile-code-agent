@@ -85,11 +85,11 @@ function extractSummary(output: string, diffSummary: string): string {
 
 function testConclusion(output: string, status: JobStatus): string {
   const lower = output.toLowerCase();
-  if (!/(npm test|node --test|pnpm test|test)/.test(lower)) {
+  if (!/(npm test|node --test|pnpm test|test|测试)/.test(lower)) {
     return "未跑测试";
   }
   if (status === "succeeded" && /(passed|pass|通过|ok)/i.test(output)) {
-    return "npm test 通过";
+    return "测试通过";
   }
   if (status === "failed" || /(failed|fail|失败|not ok)/i.test(output)) {
     return "npm test 失败";
