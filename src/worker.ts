@@ -47,6 +47,11 @@ async function gitOk(repo: string, args: string[]): Promise<void> {
   }
 }
 
+async function currentBranch(repo: string): Promise<string> {
+  const branch = await gitText(repo, ["rev-parse", "--abbrev-ref", "HEAD"]);
+  return branch === "HEAD" ? "" : branch;
+}
+
 function extractJsonResult(output: string): string | null {
   const trimmed = output.trim();
   if (!trimmed) {
@@ -164,11 +169,11 @@ export async function runWorker(options: WorkerOptions): Promise<void> {
     console.log(`[mobile-code] repo=${options.repo}`);
     console.log(`[mobile-code] started=${new Date(started).toISOString()}`);
 
-    const startBranch = await gitText(options.repo, ["branch", "--show-current"]);
+    const startBranch = await currentBranch(options.repo);
     const startHead = await gitText(options.repo, ["rev-parse", "--short", "HEAD"]);
     console.log(`[mobile-code] startBranch=${startBranch || "(detached)"} startHead=${startHead}`);
 
-    await gitOk(options.repo, ["switch", "-c", branch]);
+    await gitOk(options.repo, ["checkout", "-b", branch]);
 
     const prompt = decorateTask(options.tier, options.task);
     const claudeArgs = [
@@ -260,7 +265,7 @@ export async function runWorker(options: WorkerOptions): Promise<void> {
 
 export function workerOptionsFromCommand(options: {
   job: string;
-  tier: string;
+  workerTier: string;
   alias: string;
   repo: string;
   task: string;
@@ -268,7 +273,7 @@ export function workerOptionsFromCommand(options: {
 }): WorkerOptions {
   return {
     jobId: options.job,
-    tier: parseTier(options.tier),
+    tier: parseTier(options.workerTier),
     alias: options.alias,
     repo: options.repo,
     task: options.task,

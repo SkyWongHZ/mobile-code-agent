@@ -126,6 +126,11 @@ async function gitText(repo: string, args: string[]): Promise<string> {
   return result.stdout.trim();
 }
 
+async function currentBranch(repo: string): Promise<string> {
+  const branch = await gitText(repo, ["rev-parse", "--abbrev-ref", "HEAD"]);
+  return branch === "HEAD" ? "" : branch;
+}
+
 async function runTaskForeground(alias: string, task: string | undefined, tier: Tier): Promise<void> {
   const trimmedTask = requireTask(task);
   const project = resolveProject(alias);
@@ -167,7 +172,7 @@ async function runTaskForeground(alias: string, task: string | undefined, tier: 
         "__worker",
         "--job",
         jobId,
-        "--tier",
+        "--worker-tier",
         String(tier),
         "--alias",
         project.alias,
@@ -225,7 +230,7 @@ async function runCommit(alias: string, message: string): Promise<void> {
 
   await runGit(project.repo, ["add", "-A"]);
   await runGit(project.repo, ["commit", "-m", commitMessage]);
-  const branch = await gitText(project.repo, ["branch", "--show-current"]);
+  const branch = await currentBranch(project.repo);
   const hash = await gitText(project.repo, ["rev-parse", "--short", "HEAD"]);
   console.log(`已提交 ${hash} @ ${branch}`);
 }
@@ -239,7 +244,7 @@ async function runPush(alias: string): Promise<void> {
     throw new Error("当前仓库没有 git remote,无法 push");
   }
 
-  const branch = await gitText(project.repo, ["branch", "--show-current"]);
+  const branch = await currentBranch(project.repo);
   if (!branch) {
     throw new Error("当前处于 detached HEAD,无法确定要推送的分支");
   }
@@ -342,7 +347,7 @@ async function main(): Promise<void> {
   program
     .command("__worker", { hidden: true })
     .requiredOption("--job <job>")
-    .requiredOption("--tier <tier>")
+    .requiredOption("--worker-tier <tier>")
     .requiredOption("--alias <alias>")
     .requiredOption("--repo <repo>")
     .requiredOption("--task <task>")
@@ -352,7 +357,7 @@ async function main(): Promise<void> {
         workerOptionsFromCommand(
           options as {
             job: string;
-            tier: string;
+            workerTier: string;
             alias: string;
             repo: string;
             task: string;
