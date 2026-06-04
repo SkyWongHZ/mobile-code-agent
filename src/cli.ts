@@ -34,8 +34,9 @@ function readVersion(): string {
   return packageJson.version ?? "0.0.0";
 }
 
-function requireTask(task: string | undefined): string {
-  const trimmed = (task ?? "").trim();
+function requireTask(task: string | string[] | undefined): string {
+  const raw = Array.isArray(task) ? task.join(" ") : (task ?? "");
+  const trimmed = raw.trim();
   if (!trimmed) {
     throw new Error("任务不能为空");
   }
@@ -61,7 +62,7 @@ async function ensureGitRepo(repo: string): Promise<void> {
   }
 }
 
-async function runEcho(task: string): Promise<void> {
+async function runEcho(task: string | string[]): Promise<void> {
   const trimmed = requireTask(task);
   if (!existsSync(defaultTestRepo)) {
     throw new Error(`测试仓库不存在: ${defaultTestRepo}`);
@@ -131,7 +132,11 @@ async function currentBranch(repo: string): Promise<string> {
   return branch === "HEAD" ? "" : branch;
 }
 
-async function runTaskForeground(alias: string, task: string | undefined, tier: Tier): Promise<void> {
+async function runTaskForeground(
+  alias: string,
+  task: string | string[] | undefined,
+  tier: Tier,
+): Promise<void> {
   const trimmedTask = requireTask(task);
   const project = resolveProject(alias);
   await ensureGitRepo(project.repo);
@@ -216,7 +221,7 @@ async function runTaskForeground(alias: string, task: string | undefined, tier: 
   }
 }
 
-async function runCommit(alias: string, message: string): Promise<void> {
+async function runCommit(alias: string, message: string | string[]): Promise<void> {
   const project = resolveProject(alias);
   await ensureGitRepo(project.repo);
   const commitMessage = requireTask(message);
@@ -275,6 +280,22 @@ function runLog(jobIdArg: string | undefined): void {
   process.stdout.write(readFileSync(metadata.logPath, "utf8"));
 }
 
+function registerRunShortcut(
+  program: Command,
+  name: string,
+  aliases: string[],
+  tier: Tier,
+  description: string,
+): void {
+  program
+    .command(`${name} <alias> <task...>`)
+    .aliases(aliases)
+    .description(description)
+    .action(async (alias: string, taskParts: string[]) => {
+      await runTaskForeground(alias, taskParts, tier);
+    });
+}
+
 async function main(): Promise<void> {
   appendInvocation();
 
@@ -286,7 +307,7 @@ async function main(): Promise<void> {
     .version(readVersion())
     .option("-t, --tier <tier>", "Permission tier for run tasks: 1 or 2.", "2")
     .argument("[alias]", "Project alias for a run task.")
-    .argument("[task]", "Task text for a run task.")
+    .argument("[task...]", "Task text for a run task.")
     .showHelpAfterError();
 
   program
@@ -299,9 +320,9 @@ async function main(): Promise<void> {
   program
     .command("echo")
     .description("Phase 0: synchronously run claude -p in the test repo.")
-    .argument("<task>", "Task text to pass to claude -p.")
-    .action(async (task: string) => {
-      await runEcho(task);
+    .argument("<task...>", "Task text to pass to claude -p.")
+    .action(async (taskParts: string[]) => {
+      await runEcho(taskParts);
     });
 
   program
@@ -311,17 +332,22 @@ async function main(): Promise<void> {
       runDetachProbeParent();
     });
 
+  registerRunShortcut(program, "read", ["ask", "plan", "看", "查", "读", "分析", "总结"], 1, "Run a read-only Claude task.");
+  registerRunShortcut(program, "edit", ["work", "do", "fix", "改", "修", "做", "实现", "新增"], 2, "Run an edit-capable Claude task.");
+
   program
     .command("commit")
+    .aliases(["save", "提交"])
     .description("Commit current changes in a project branch without pushing.")
     .argument("<alias>", "Project alias.")
-    .argument("<message>", "Git commit message.")
-    .action(async (alias: string, message: string) => {
-      await runCommit(alias, message);
+    .argument("<message...>", "Git commit message.")
+    .action(async (alias: string, messageParts: string[]) => {
+      await runCommit(alias, messageParts);
     });
 
   program
     .command("push")
+    .aliases(["ship", "推送"])
     .description("Push the current project branch.")
     .argument("<alias>", "Project alias.")
     .action(async (alias: string) => {
@@ -330,6 +356,7 @@ async function main(): Promise<void> {
 
   program
     .command("log")
+    .aliases(["logs", "日志"])
     .description("Print a job log. Defaults to the latest job.")
     .argument("[job]", "Job id.")
     .action((job: string | undefined) => {
@@ -367,7 +394,7 @@ async function main(): Promise<void> {
       );
     });
 
-  program.action(async (alias: string | undefined, task: string | undefined) => {
+  program.action(async (alias: string | undefined, task: string[] | undefined) => {
     if (!alias) {
       program.help();
       return;

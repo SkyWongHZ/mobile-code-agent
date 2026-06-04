@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## What this project is
 
 `mobile-code` — a CLI that turns your phone into a remote control for Claude Code on your Mac.
-Chain: **phone (Telegram) → Hermes Gateway (runs on the Mac) → `mobile-code <alias> "<task>"` → `claude -p` in the target repo → result pushed back to Telegram.**
+Chain: **phone (Telegram) → Hermes Gateway (runs on the Mac) → `mobile-code <alias> "<task>"` or friendly shortcuts like `mobile-code 改 <alias> <task>` → `claude -p` in the target repo → result pushed back to Telegram.**
 
 Hermes is only the message entry + router; the real coding is still done by the local `claude` CLI ("模式二/Mode 2"). Hermes parses the natural-language message and invokes `mobile-code`.
 
@@ -49,6 +49,7 @@ Current module split (`src/`): `cli.ts` (commander entry: run / commit / push / 
 
 ## Conventions & safety model that constrain implementation
 
+- Daily phone UX should prefer intent shortcuts over numeric tiers: `mobile-code 看 <alias> <task>` / `查` / `分析` / `总结` map to tier 1, and `mobile-code 改 <alias> <task>` / `修` / `实现` / `新增` map to tier 2. Keep `-t 1/-t 2` working for scripts and explicit tests.
 - **Permission tiers are an allowlist (deny-by-default), not a denylist.** Tier 2 (default, "can edit, can't commit") passes an explicit `--allowedTools` list and does **not** allow bare `Bash`, so `git commit/push`, `rm`, `sudo`, `curl`, `ssh` are implicitly rejected. Do not "simplify" this back to allowing `Bash` + a denylist — that's bypassable and was deliberately changed (`mvp-spec.md §4.2`). This is a guardrail, not a sandbox.
 - Tier 2 deliberately does **not** allow broad `Bash(npm run:*)`; it only allows `npm test`, `npm run test:*`, and `npm run build` patterns.
 - **commit and push are separate, explicitly-confirmed subcommands.** A `run` task only edits files; the user confirms `mobile-code commit` from their phone, then separately `mobile-code push`. The agent has no authority to commit/push during a task.

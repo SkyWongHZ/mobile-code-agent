@@ -55,8 +55,11 @@ The fixture is a separate git repository with a small `sum(a,b)` bug and `node -
 ```text
 执行 mobile-code ping
 执行 mobile-code detach-probe
-执行 mobile-code -t 1 test "找出入口文件并总结,不要改代码"
-执行 mobile-code test "修复 sum 的 bug,跑 npm test"
-确认提交,msg: fix: 修复 sum 计算错误
-推送 test
+执行 mobile-code 看 test 找出入口文件并总结
+执行 mobile-code 改 test 修复 sum 的 bug,跑 npm test
+执行 mobile-code 提交 test fix: 修复 sum 计算错误
+执行 mobile-code 推送 test
+执行 mobile-code 日志
 ```
+
+`看/查/读/分析/总结` map to tier 1 (read-only). `改/修/做/实现/新增` map to tier 2 (can edit, cannot commit or push). The old explicit form still works: `mobile-code -t 1 test "..."` and `mobile-code -t 2 test "..."`.
