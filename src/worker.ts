@@ -103,8 +103,16 @@ function testConclusion(output: string, status: JobStatus): string {
 async function diffStat(repo: string): Promise<{ stat: string; summary: string; files: string[] }> {
   const stat = await gitText(repo, ["diff", "--stat"]);
   const filesText = await gitText(repo, ["diff", "--name-only"]);
-  const files = filesText ? filesText.split(/\r?\n/).filter(Boolean) : [];
-  const summary = stat.split(/\r?\n/).filter(Boolean).at(-1)?.trim() ?? "无改动";
+  const untrackedText = await gitText(repo, ["ls-files", "--others", "--exclude-standard"]);
+  const trackedFiles = filesText ? filesText.split(/\r?\n/).filter(Boolean) : [];
+  const untrackedFiles = untrackedText ? untrackedText.split(/\r?\n/).filter(Boolean) : [];
+  const files = Array.from(new Set([...trackedFiles, ...untrackedFiles]));
+  const trackedSummary = stat.split(/\r?\n/).filter(Boolean).at(-1)?.trim();
+  const untrackedSummary =
+    untrackedFiles.length > 0
+      ? `${untrackedFiles.length} untracked file${untrackedFiles.length === 1 ? "" : "s"}`
+      : "";
+  const summary = [trackedSummary, untrackedSummary].filter(Boolean).join(", ") || "无改动";
   return { stat, summary, files };
 }
 
