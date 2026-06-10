@@ -12,3 +12,9 @@ dist/
 coverage/
 .cache/
 .tsup/
+
+# Local working docs (binary, contain local paths); .md is the source of truth
+*.docx
+
+# Third-party reference image (not ours to publish)
+docs/assets/19.PNG

@@ -7,7 +7,7 @@ import {
   readFileSync,
   writeSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Command } from "commander";
 import { execa } from "execa";
@@ -21,7 +21,7 @@ import {
 } from "./jobs.js";
 import { acquireRepoLock, releaseRepoLock, updateRepoLockPid } from "./lock.js";
 import { ensureStateDirs, logsDir, defaultTestRepo } from "./paths.js";
-import { resolveProject } from "./projects.js";
+import { loadProjects, registerProject, resolveProject } from "./projects.js";
 import { parseTier, type Tier } from "./tiers.js";
 import { runWorker, workerOptionsFromCommand } from "./worker.js";
 
@@ -352,6 +352,33 @@ async function main(): Promise<void> {
     .argument("<alias>", "Project alias.")
     .action(async (alias: string) => {
       await runPush(alias);
+    });
+
+  program
+    .command("register")
+    .aliases(["注册"])
+    .description("Register a project alias -> repo path in ~/.mobile-code/projects.json.")
+    .argument("<alias>", "Project alias.")
+    .argument("<path>", "Absolute path to the local repo.")
+    .action((alias: string, path: string) => {
+      const project = registerProject(alias, resolve(path));
+      console.log(`已注册 ${project.alias} -> ${project.repo}`);
+    });
+
+  program
+    .command("projects")
+    .aliases(["项目"])
+    .description("List registered project aliases.")
+    .action(() => {
+      const projects = loadProjects();
+      const entries = Object.entries(projects);
+      if (entries.length === 0) {
+        console.log("没有已注册的项目");
+        return;
+      }
+      for (const [alias, repo] of entries) {
+        console.log(`${alias} -> ${repo}`);
+      }
     });
 
   program
