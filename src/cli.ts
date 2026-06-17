@@ -19,6 +19,7 @@ import {
   readJobMetadata,
   updateJobMetadata,
 } from "./jobs.js";
+import { getBackend } from "./backends/index.js";
 import { acquireRepoLock, releaseRepoLock, updateRepoLockPid } from "./lock.js";
 import { ensureStateDirs, logsDir, defaultTestRepo } from "./paths.js";
 import { loadProjects, registerProject, resolveProject } from "./projects.js";
@@ -136,11 +137,14 @@ async function runTaskForeground(
   alias: string,
   task: string | string[] | undefined,
   tier: Tier,
+  backendArg?: string,
 ): Promise<void> {
   const trimmedTask = requireTask(task);
   const project = resolveProject(alias);
   await ensureGitRepo(project.repo);
-  readConfig();
+  const config = readConfig();
+  const backend = (backendArg ?? config.defaultBackend ?? "claude").trim().toLowerCase();
+  getBackend(backend); // validate; throws on unknown backend
 
   const jobId = await allocateJobId();
   const lock = acquireRepoLock(project.repo, project.alias, jobId);
@@ -162,6 +166,8 @@ async function runTaskForeground(
     startedAt: new Date().toISOString(),
     endedAt: null,
     tier,
+    backend,
+    startHead: null,
     logPath,
     changedFiles: [],
     summary: null,
@@ -179,6 +185,8 @@ async function runTaskForeground(
         jobId,
         "--worker-tier",
         String(tier),
+        "--worker-backend",
+        backend,
         "--alias",
         project.alias,
         "--repo",
@@ -227,6 +235,30 @@ async function runCommit(alias: string, message: string | string[]): Promise<voi
   const commitMessage = requireTask(message);
 
   await runGit(project.repo, ["status"]);
+
+  // Mitigation for the codex backend: its workspace-write sandbox can `git commit`
+  // on its own, which would bypass the "commit is an explicit user step" rule.
+  // Before our commit, undo any commits the worker self-made (keep the changes),
+  // so the user's commit is the only one. Restricted to codex so claude is untouched.
+  const branch = await currentBranch(project.repo);
+  const jobMatch = /^mobile\/(.+)$/.exec(branch);
+  if (jobMatch) {
+    try {
+      const meta = readJobMetadata(jobMatch[1]);
+      if (meta.backend === "codex" && meta.startHead) {
+        const head = await gitText(project.repo, ["rev-parse", "--short", "HEAD"]);
+        if (head !== meta.startHead) {
+          await runGit(project.repo, ["reset", "--soft", meta.startHead]);
+          console.log(
+            `[mobile-code] 已撤销 worker 自建 commit(reset --soft ${meta.startHead}),改动保留在工作区`,
+          );
+        }
+      }
+    } catch {
+      // No metadata for this branch (e.g. a manual branch); skip the mitigation.
+    }
+  }
+
   const porcelain = await gitText(project.repo, ["status", "--porcelain"]);
   if (!porcelain) {
     console.log("没有可提交的改动");
@@ -235,9 +267,16 @@ async function runCommit(alias: string, message: string | string[]): Promise<voi
 
   await runGit(project.repo, ["add", "-A"]);
   await runGit(project.repo, ["commit", "-m", commitMessage]);
-  const branch = await currentBranch(project.repo);
   const hash = await gitText(project.repo, ["rev-parse", "--short", "HEAD"]);
   console.log(`已提交 ${hash} @ ${branch}`);
+  // Advance the base so a second commit on this branch won't reset the first.
+  if (jobMatch) {
+    try {
+      updateJobMetadata(jobMatch[1], { startHead: hash });
+    } catch {
+      // metadata may not exist; non-fatal.
+    }
+  }
 }
 
 async function runPush(alias: string): Promise<void> {
@@ -292,7 +331,8 @@ function registerRunShortcut(
     .aliases(aliases)
     .description(description)
     .action(async (alias: string, taskParts: string[]) => {
-      await runTaskForeground(alias, taskParts, tier);
+      const backend = program.opts<{ backend?: string }>().backend;
+      await runTaskForeground(alias, taskParts, tier, backend);
     });
 }
 
@@ -306,6 +346,7 @@ async function main(): Promise<void> {
     .description("Run local Claude Code tasks from a phone-triggered Hermes route.")
     .version(readVersion())
     .option("-t, --tier <tier>", "Permission tier for run tasks: 1 or 2.", "2")
+    .option("--backend <backend>", "Execution backend for run tasks: claude or codex.")
     .argument("[alias]", "Project alias for a run task.")
     .argument("[task...]", "Task text for a run task.")
     .showHelpAfterError();
@@ -402,22 +443,22 @@ async function main(): Promise<void> {
     .command("__worker", { hidden: true })
     .requiredOption("--job <job>")
     .requiredOption("--worker-tier <tier>")
+    .requiredOption("--worker-backend <backend>")
     .requiredOption("--alias <alias>")
     .requiredOption("--repo <repo>")
     .requiredOption("--task <task>")
     .requiredOption("--log <log>")
     .action(async (options: Record<string, string>) => {
       await runWorker(
-        workerOptionsFromCommand(
-          options as {
-            job: string;
-            workerTier: string;
-            alias: string;
-            repo: string;
-            task: string;
-            log: string;
-          },
-        ),
+        workerOptionsFromCommand({
+          job: options.job,
+          workerTier: options.workerTier,
+          backend: options.workerBackend,
+          alias: options.alias,
+          repo: options.repo,
+          task: options.task,
+          log: options.log,
+        }),
       );
     });
 
@@ -426,8 +467,9 @@ async function main(): Promise<void> {
       program.help();
       return;
     }
-    const tier = parseTier(program.opts<{ tier: string }>().tier);
-    await runTaskForeground(alias, task, tier);
+    const opts = program.opts<{ tier: string; backend?: string }>();
+    const tier = parseTier(opts.tier);
+    await runTaskForeground(alias, task, tier, opts.backend);
   });
 
   await program.parseAsync(process.argv);

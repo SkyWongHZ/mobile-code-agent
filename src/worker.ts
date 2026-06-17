@@ -1,14 +1,18 @@
 import { appendFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { execa } from "execa";
+import { getBackend } from "./backends/index.js";
 import { readConfig } from "./config.js";
 import { updateJobMetadata, type JobStatus } from "./jobs.js";
 import { releaseRepoLock } from "./lock.js";
-import { sendTelegramMessage } from "./telegram.js";
-import { claudeArgsForTier, decorateTask, parseTier, type Tier } from "./tiers.js";
+import { notify } from "./notify.js";
+import { decorateTask, parseTier, type Tier } from "./tiers.js";
 
 export interface WorkerOptions {
   jobId: string;
   tier: Tier;
+  backend: string;
   alias: string;
   repo: string;
   task: string;
@@ -50,37 +54,6 @@ async function gitOk(repo: string, args: string[]): Promise<void> {
 async function currentBranch(repo: string): Promise<string> {
   const branch = await gitText(repo, ["rev-parse", "--abbrev-ref", "HEAD"]);
   return branch === "HEAD" ? "" : branch;
-}
-
-function extractJsonResult(output: string): string | null {
-  const trimmed = output.trim();
-  if (!trimmed) {
-    return null;
-  }
-
-  try {
-    const parsed = JSON.parse(trimmed) as { result?: unknown };
-    if (typeof parsed.result === "string" && parsed.result.trim()) {
-      return parsed.result.trim();
-    }
-  } catch {
-    return null;
-  }
-
-  return null;
-}
-
-function extractSummary(output: string, diffSummary: string): string {
-  const jsonResult = extractJsonResult(output);
-  const searchText = jsonResult ?? output;
-  const summaryMatch = /(?:^|\n)SUMMARY:\s*(.+)\s*$/m.exec(searchText);
-  if (summaryMatch?.[1]?.trim()) {
-    return summaryMatch[1].trim();
-  }
-  if (jsonResult) {
-    return jsonResult.split(/\r?\n/).filter(Boolean).at(-1)?.trim() ?? jsonResult;
-  }
-  return diffSummary || "未提取到摘要";
 }
 
 function testConclusion(output: string, status: JobStatus): string {
@@ -133,6 +106,7 @@ function buildNotification(options: {
   status: JobStatus;
   alias: string;
   tier: Tier;
+  backend: string;
   duration: string;
   summary: string;
   diffSummary: string;
@@ -142,7 +116,7 @@ function buildNotification(options: {
   error: string | null;
 }): string {
   const lines = [
-    `${statusIcon(options.status)} ${options.alias} · claude · 档${options.tier} · ${options.duration}`,
+    `${statusIcon(options.status)} ${options.alias} · ${options.backend} · 档${options.tier} · ${options.duration}`,
     `─ 改了什么:${options.summary}`,
     `─ diff:${options.diffSummary} @ ${options.branch}`,
     `─ 测试:${options.test}`,
@@ -157,6 +131,8 @@ function buildNotification(options: {
 export async function runWorker(options: WorkerOptions): Promise<void> {
   const started = Date.now();
   const branch = `mobile/${options.jobId}`;
+  const backend = getBackend(options.backend);
+  let buildContext = { repo: options.repo, lastMessageFile: "" };
   let status: JobStatus = "failed";
   let summary = "未提取到摘要";
   let diffSummary = "无改动";
@@ -180,20 +156,17 @@ export async function runWorker(options: WorkerOptions): Promise<void> {
     const startBranch = await currentBranch(options.repo);
     const startHead = await gitText(options.repo, ["rev-parse", "--short", "HEAD"]);
     console.log(`[mobile-code] startBranch=${startBranch || "(detached)"} startHead=${startHead}`);
+    updateJobMetadata(options.jobId, { startHead, backend: options.backend });
 
     await gitOk(options.repo, ["checkout", "-b", branch]);
 
     const prompt = decorateTask(options.tier, options.task);
-    const claudeArgs = [
-      "-p",
-      "--output-format",
-      "json",
-      ...claudeArgsForTier(options.tier),
-      prompt,
-    ];
+    const lastMessageFile = join(tmpdir(), `mobile-code-${options.jobId}.last`);
+    buildContext = { repo: options.repo, lastMessageFile };
+    const { cmd, args } = backend.buildCommand(options.tier, prompt, buildContext);
 
-    console.log(`[mobile-code] claude ${claudeArgs.slice(0, -1).join(" ")} <task>`);
-    const result = await execa("claude", claudeArgs, {
+    console.log(`[mobile-code] ${cmd} ${args.slice(0, -1).join(" ")} <task>`);
+    const result = await execa(cmd, args, {
       cwd: options.repo,
       all: true,
       reject: false,
@@ -227,7 +200,7 @@ export async function runWorker(options: WorkerOptions): Promise<void> {
       const diff = await diffStat(options.repo);
       diffSummary = diff.summary;
       changedFiles = diff.files;
-      summary = extractSummary(output, diffSummary);
+      summary = backend.extractSummary(output, diffSummary, buildContext);
       test = testConclusion(output, status);
     } catch (error) {
       failure = failure ?? errorMessage(error);
@@ -246,6 +219,7 @@ export async function runWorker(options: WorkerOptions): Promise<void> {
       status,
       alias: options.alias,
       tier: options.tier,
+      backend: options.backend,
       duration: formatDuration(Date.now() - started),
       summary,
       diffSummary,
@@ -259,11 +233,11 @@ export async function runWorker(options: WorkerOptions): Promise<void> {
     console.log(body);
 
     try {
-      await sendTelegramMessage(readConfig(), body, options.logPath);
+      await notify(readConfig(), body, options.logPath);
     } catch (error) {
       appendFileSync(
         options.logPath,
-        `\n[telegram] 推送准备失败: ${errorMessage(error)}\n${body}\n`,
+        `\n[notify] 推送准备失败: ${errorMessage(error)}\n${body}\n`,
       );
     }
 
@@ -274,6 +248,7 @@ export async function runWorker(options: WorkerOptions): Promise<void> {
 export function workerOptionsFromCommand(options: {
   job: string;
   workerTier: string;
+  backend: string;
   alias: string;
   repo: string;
   task: string;
@@ -282,6 +257,7 @@ export function workerOptionsFromCommand(options: {
   return {
     jobId: options.job,
     tier: parseTier(options.workerTier),
+    backend: options.backend,
     alias: options.alias,
     repo: options.repo,
     task: options.task,
