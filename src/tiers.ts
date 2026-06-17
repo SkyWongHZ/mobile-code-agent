@@ -1,10 +1,8 @@
 export type Tier = 1 | 2;
 
-interface TierConfig {
-  permissionMode: "plan" | "acceptEdits";
-  allowedTools: string[];
-  promptSuffix: string;
-}
+// Tier is now a backend-agnostic *intent* (readonly vs edit). Each backend maps
+// it to its own permission model: claude → --allowedTools allowlist (claude.ts);
+// codex → --sandbox mode (codex.ts).
 
 const readonlySuffix = `
 
@@ -21,48 +19,9 @@ const editSuffix = `
 4. 跑必要测试
 5. 最后另起一行,用恰好一行输出:SUMMARY: <一句话说明改了什么>`;
 
-const tierConfigs: Record<Tier, TierConfig> = {
-  1: {
-    permissionMode: "plan",
-    allowedTools: [
-      "Read",
-      "Grep",
-      "Glob",
-      "Bash(ls:*)",
-      "Bash(cat:*)",
-      "Bash(rg:*)",
-      "Bash(git status:*)",
-      "Bash(git diff:*)",
-      "Bash(git log:*)",
-      "Bash(npm test:*)",
-      "Bash(pnpm test:*)",
-    ],
-    promptSuffix: readonlySuffix,
-  },
-  2: {
-    permissionMode: "acceptEdits",
-    allowedTools: [
-      "Read",
-      "Edit",
-      "Write",
-      "Grep",
-      "Glob",
-      "Bash(npm test:*)",
-      "Bash(npm run test:*)",
-      "Bash(npm run build:*)",
-      "Bash(pnpm test:*)",
-      "Bash(node:*)",
-      "Bash(git status:*)",
-      "Bash(git diff:*)",
-      "Bash(git log:*)",
-      "Bash(ls:*)",
-      "Bash(cat:*)",
-      "Bash(rg:*)",
-      "Bash(mkdir:*)",
-      "Bash(mv:*)",
-    ],
-    promptSuffix: editSuffix,
-  },
+const promptSuffixes: Record<Tier, string> = {
+  1: readonlySuffix,
+  2: editSuffix,
 };
 
 export function parseTier(value: string): Tier {
@@ -72,19 +31,6 @@ export function parseTier(value: string): Tier {
   throw new Error(`权限档只能是 1 或 2,收到: ${value}`);
 }
 
-export function getTierConfig(tier: Tier): TierConfig {
-  return tierConfigs[tier];
-}
-
-export function claudeArgsForTier(tier: Tier): string[] {
-  const config = getTierConfig(tier);
-  return [
-    "--permission-mode",
-    config.permissionMode,
-    `--allowedTools=${config.allowedTools.join(" ")}`,
-  ];
-}
-
 export function decorateTask(tier: Tier, task: string): string {
-  return `${task.trim()}${getTierConfig(tier).promptSuffix}`;
+  return `${task.trim()}${promptSuffixes[tier]}`;
 }

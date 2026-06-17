@@ -4,8 +4,15 @@ import { configPath } from "./paths.js";
 export interface MobileCodeConfig {
   telegramBotToken: string;
   telegramChatId: string;
-  workerTimeoutMs: number;
   telegramProxy: string | null;
+  feishuAppId: string;
+  feishuAppSecret: string;
+  feishuChatId: string;
+  // null = all configured channels; otherwise the explicit allowlist.
+  notifyChannels: string[] | null;
+  // Default execution backend when --backend is not passed. Validated in cli.
+  defaultBackend: string;
+  workerTimeoutMs: number;
 }
 
 const defaultWorkerTimeoutMs = 20 * 60 * 1000;
@@ -68,9 +75,30 @@ export function parseDurationMs(value: string | undefined): number {
   }
 }
 
+// Channels that have their config present (regardless of NOTIFY_CHANNELS).
+export function configuredChannels(config: MobileCodeConfig): string[] {
+  const names: string[] = [];
+  if (config.telegramBotToken && config.telegramChatId) {
+    names.push("telegram");
+  }
+  if (config.feishuAppId && config.feishuAppSecret && config.feishuChatId) {
+    names.push("feishu");
+  }
+  return names;
+}
+
+// Effective channels = configured ∩ (NOTIFY_CHANNELS or all).
+export function effectiveChannels(config: MobileCodeConfig): string[] {
+  const configured = configuredChannels(config);
+  if (!config.notifyChannels) {
+    return configured;
+  }
+  return configured.filter((name) => config.notifyChannels?.includes(name));
+}
+
 export function readConfig(): MobileCodeConfig {
   if (!existsSync(configPath)) {
-    throw new Error(`请先配置 Telegram 推送: ${configPath}`);
+    throw new Error(`请先配置 mobile-code 推送通道: ${configPath}`);
   }
 
   const mode = statSync(configPath).mode & 0o777;
@@ -79,21 +107,43 @@ export function readConfig(): MobileCodeConfig {
   }
 
   const parsed = parseDotenv(readFileSync(configPath, "utf8"));
-  const telegramBotToken = parsed.TELEGRAM_BOT_TOKEN;
-  const telegramChatId = parsed.TELEGRAM_CHAT_ID;
-  if (!telegramBotToken || !telegramChatId) {
-    throw new Error(`配置缺少 TELEGRAM_BOT_TOKEN 或 TELEGRAM_CHAT_ID: ${configPath}`);
-  }
+  const telegramBotToken = parsed.TELEGRAM_BOT_TOKEN ?? "";
+  const telegramChatId = parsed.TELEGRAM_CHAT_ID ?? "";
+  const feishuAppId = parsed.FEISHU_APP_ID ?? "";
+  const feishuAppSecret = parsed.FEISHU_APP_SECRET ?? "";
+  const feishuChatId = parsed.FEISHU_CHAT_ID ?? "";
 
-  return {
+  const notifyChannels = parsed.NOTIFY_CHANNELS
+    ? parsed.NOTIFY_CHANNELS.split(",")
+        .map((name) => name.trim().toLowerCase())
+        .filter(Boolean)
+    : null;
+
+  const config: MobileCodeConfig = {
     telegramBotToken,
     telegramChatId,
-    workerTimeoutMs: parseDurationMs(parsed.WORKER_TIMEOUT),
     telegramProxy:
       parsed.TELEGRAM_PROXY ||
       parsed.HTTPS_PROXY ||
       parsed.HTTP_PROXY ||
       parsed.ALL_PROXY ||
       null,
+    feishuAppId,
+    feishuAppSecret,
+    feishuChatId,
+    notifyChannels,
+    defaultBackend: (parsed.DEFAULT_BACKEND || "claude").trim().toLowerCase(),
+    workerTimeoutMs: parseDurationMs(parsed.WORKER_TIMEOUT),
   };
+
+  // Relaxed validation: at least one *effective* channel must be configured.
+  // This runs in both the foreground (cli.ts pre-check) and the worker, so a
+  // zero-channel config fails the run synchronously instead of silently.
+  if (effectiveChannels(config).length === 0) {
+    throw new Error(
+      `请先配置至少一个推送通道(TELEGRAM_BOT_TOKEN+TELEGRAM_CHAT_ID 或 FEISHU_APP_ID+FEISHU_APP_SECRET+FEISHU_CHAT_ID): ${configPath}`,
+    );
+  }
+
+  return config;
 }

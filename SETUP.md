@@ -21,7 +21,20 @@ TELEGRAM_BOT_TOKEN="123456:ABC..."
 TELEGRAM_CHAT_ID="<your numeric Telegram user id>"
 TELEGRAM_PROXY="http://127.0.0.1:7890" # optional, needed when Mac cannot reach api.telegram.org directly
 WORKER_TIMEOUT="20m"
+
+# Feishu result push (optional). Configure either Telegram, Feishu, or both.
+# Use the same self-built Feishu app as the Hermes Feishu gateway.
+FEISHU_APP_ID="cli_xxxxxxxx"
+FEISHU_APP_SECRET="xxxxxxxx"
+FEISHU_CHAT_ID="oc_xxxxxxxx" # target group chat_id
+
+# Optional: restrict which channels receive results. Default = every configured channel.
+NOTIFY_CHANNELS="telegram,feishu"
 ```
+
+At least one channel (Telegram *or* Feishu) must be configured, otherwise a run fails
+immediately with a clear error (rather than silently). Each channel is tried independently;
+one failing only writes to the job log and never blocks the other or the job.
 
 Then lock it down:
 
@@ -39,6 +52,57 @@ The CLI parses this file directly as dotenv-style text; it does not shell-source
 4. Set `TELEGRAM_ALLOWED_USERS=<your numeric user id>`.
 5. Install/start Hermes with launchd after `~/.local/bin`, `node`, and `claude` are on PATH.
 6. If PATH changes, re-run `hermes gateway install` so launchd snapshots the new PATH.
+
+## Hermes / Feishu
+
+Feishu uses one self-built app for both directions:
+
+- inbound: Hermes Feishu gateway listens to group messages and invokes `mobile-code`
+- outbound: `mobile-code` sends job results with the same app's OpenAPI credentials
+
+Create a Feishu self-built app in the Feishu Open Platform:
+
+1. Create an enterprise self-built app and copy its App ID / App Secret.
+2. Enable the bot capability.
+3. Grant permissions:
+   - `im:message:send_as_bot`
+   - `im:message`
+   - `im:chat` or `im:chat:readonly`
+4. Configure events with websocket/long-connection mode, then subscribe to `im.message.receive_v1`.
+5. Publish the app and make its availability scope include the target group members.
+6. Add the app bot to the target group.
+
+Configure Hermes Gateway for Feishu with the same app credentials:
+
+```sh
+FEISHU_APP_ID="cli_xxxxxxxx"
+FEISHU_APP_SECRET="xxxxxxxx"
+FEISHU_CONNECTION_MODE="websocket"
+FEISHU_HOME_CHANNEL="oc_xxxxxxxx"
+```
+
+`FEISHU_HOME_CHANNEL` and `FEISHU_CHAT_ID` are the same target group `chat_id`.
+Keep both Hermes env and `~/.mobile-code/config` permission-restricted because both store
+the app secret. The webhook-style `FEISHU_WEBHOOK` / `FEISHU_SECRET` config is obsolete.
+
+## Hermes Skill (intent contract)
+
+`mobile-code` ships a Hermes skill so Hermes drives it via a structured intent contract
+instead of ad-hoc NL parsing. The source of truth is committed in this repo at
+`skills/software-development/mobile-code/SKILL.md`. Install it by **copying** into the
+user-local Hermes skills tree:
+
+```bash
+mkdir -p ~/.hermes/skills/software-development/mobile-code
+cp skills/software-development/mobile-code/SKILL.md \
+   ~/.hermes/skills/software-development/mobile-code/SKILL.md
+```
+
+Notes:
+- The skill loader initializes at session start, so the skill is only visible in a **new**
+  Hermes session after install.
+- The SKILL.md is the source; re-copy after editing it in the repo to keep the installed
+  copy in sync.
 
 ## Test Fixture
 

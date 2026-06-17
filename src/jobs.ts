@@ -25,6 +25,10 @@ export interface JobMetadata {
   startedAt: string;
   endedAt: string | null;
   tier: Tier;
+  backend: string;
+  // Short SHA of HEAD when the mobile/<job> branch was created, before the agent
+  // ran. Used by `commit` to reset away any commits the agent self-made (codex).
+  startHead: string | null;
   logPath: string;
   changedFiles: string[];
   summary: string | null;

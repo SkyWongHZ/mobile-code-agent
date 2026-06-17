@@ -4,11 +4,15 @@
 
 ## 待办
 
-- [ ] 接入飞书（Feishu）：支持从飞书消息触发 mobile-code，结果回推到飞书
-- [ ] 接入 codex：把 codex 作为可选的执行后端（与 `claude -p` 并列）
-- [ ] 将 mobile-code-agent 替换为 skill 形式，接入 Hermes agent
-- [x] 项目 alias 外置化：alias 改为读 ~/.mobile-code/projects.json，新增项目用 `mobile-code 注册 <别名> <路径>` 写配置，免改源码、免 rebuild
-- [ ] 收窄 tier2 的 `Bash(node:*)`：缩到 `node --test` 等小范围，堵住 `node -e` 任意执行绕过白名单的洞
+> 需求/验收文档见 [`docs/specs/`](specs/)。本期(2026-06)以下各项已实现并验收通过(代码尚未提交)。
+
+- [x] 收窄 tier2 的 `Bash(node:*)`：缩到 `node --test`,堵住 `node -e` 绕过白名单 — [spec 01](specs/01-tier2-node-narrowing.md),已验收(含多词前缀边界实测)
+- [x] 接入 codex：作为可选执行后端(`--backend codex`,与 `claude -p` 并列) — [spec 03](specs/03-codex-backend.md),已验收
+- [x] 将 mobile-code-agent 替换为 skill 形式：交付**通用 Agent Skill** `skills/software-development/mobile-code/SKILL.md`(Hermes / Claude Code / Agent SDK 通用) — [spec 04](specs/04-hermes-skill-form.md),已验收(手机端入站路由)
+- [x] 项目 alias 外置化：读 ~/.mobile-code/projects.json,`mobile-code 注册 <别名> <路径>` 写配置,免改源码、免 rebuild
+- [x] 接入飞书(Feishu):
+  - [x] **结果回推**:Notifier 抽象 + 飞书自定义机器人 webhook — [spec 02](specs/02-feishu-notifier.md),已验收
+  - [x] **双向(从飞书消息触发)**:升级为飞书**自建应用网关**(入站 Hermes `hermes-feishu` + 出站改走应用消息 API,取代 webhook) — [spec 06](specs/06-feishu-two-way-gateway.md),P-FS2-0~9 全部验收通过(真实飞书应用)
 
 ## 待讨论：对应架构图（docs/assets/19.PNG）扩充
 
