@@ -38,6 +38,7 @@ export async function notify(config, body, logPath): Promise<void>;
 - **公共截断:** 提取公共 `truncate(text, limit, suffix)`,各 Notifier 传自己的 `limit`,复用现有 suffix 文案(`\n\n[truncated; use mobile-code log for full output]`),避免两份近似复制的截断代码。
 - 现有 `src/telegram.ts` 重构为实现 `Notifier` 的 `TelegramNotifier`(逻辑不变:limit=4096 + 退避重试 + 代理)。
 - **HTTP 客户端:** 飞书 POST **复用仓库已有的 `node-fetch`**(`telegram.ts` 已引),不新增依赖。
+  > ⚠️ **实现注记(gzip 坑,2026-06 迁移到 Node v24 后发现):** `node-fetch` v2 在较新 Node(实测 v24)下解压飞书的 **gzip** 响应体会偶发 `Premature close`;异常落在「读 body」阶段被 `readFeishuJson` 的 `.catch` 吞掉,`data.code` 退化成 HTTP 状态 → 报假的 `code=200 msg=OK`、误判推送失败(消息其实已投递成功,且因属「非鉴权永久错误」直接 break 不重试,不会重复发)。`src/feishu.ts` 的取 token / 发消息两个请求都加 `Accept-Encoding: identity` 禁用 gzip 来绕过。
 
 ### 2.2 新增 `FeishuNotifier`(`src/feishu.ts`)
 用**飞书自定义机器人 incoming webhook**(单向 POST,正好匹配「结果回推」这种 fire-and-forget;无需飞书应用/长连接):

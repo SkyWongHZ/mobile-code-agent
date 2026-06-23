@@ -4,7 +4,7 @@
 
 ## 待办
 
-> 需求/验收文档见 [`docs/specs/`](specs/)。本期(2026-06)以下各项已实现并验收通过(代码尚未提交)。
+> 需求/验收文档见 [`docs/specs/`](specs/)。本期(2026-06)以下各项均已实现并验收通过;迁移到新 Mac 后又补做了一轮 tier1/tier2/commit/codex 双后端 + Telegram/飞书双通道的端到端实跑验证(并修掉迁移暴露的飞书 gzip 推送 bug)。
 
 - [x] 收窄 tier2 的 `Bash(node:*)`：缩到 `node --test`,堵住 `node -e` 绕过白名单 — [spec 01](specs/01-tier2-node-narrowing.md),已验收(含多词前缀边界实测)
 - [x] 接入 codex：作为可选执行后端(`--backend codex`,与 `claude -p` 并列) — [spec 03](specs/03-codex-backend.md),已验收

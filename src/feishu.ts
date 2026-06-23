@@ -4,6 +4,11 @@ import { TRUNCATE_SUFFIX, truncateBytes } from "./notify.js";
 
 const feishuBaseUrl = "https://open.feishu.cn";
 
+// node-fetch v2 on newer Node (v24) intermittently fails to drain Feishu's gzip
+// response body with "Premature close". Requesting an identity (uncompressed)
+// response sidesteps the broken gunzip path. See feishu.ts send/token below.
+const feishuFetchHeaders = { "Accept-Encoding": "identity" } as const;
+
 // Feishu text message limit is ~30KB on content.text (UTF-8 bytes).
 const feishuLimitBytes = 30000;
 const tokenRefreshSkewMs = 5 * 60 * 1000;
@@ -51,7 +56,7 @@ export class FeishuNotifier implements Notifier {
       `${feishuBaseUrl}/open-apis/auth/v3/tenant_access_token/internal`,
       {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...feishuFetchHeaders },
         body: JSON.stringify({
           app_id: this.appId,
           app_secret: this.appSecret,
@@ -88,6 +93,7 @@ export class FeishuNotifier implements Notifier {
             headers: {
               Authorization: `Bearer ${token}`,
               "Content-Type": "application/json",
+              ...feishuFetchHeaders,
             },
             body: JSON.stringify({
               receive_id: this.chatId,
