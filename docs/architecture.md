@@ -2,6 +2,12 @@
 
 本文档基于 `mvp-spec.md`、`implementation-plan.md`、`acceptance.md` 和 `src/` 当前实现，描述 `mobile-code` 的运行架构、模块边界和安全约束。
 
+## 链路概览
+
+![Telegram to Hermes to Claude Code architecture](assets/telegram-hermes-claude-architecture.png)
+
+简化链路:`手机 Telegram -> Hermes Agent -> mobile-code CLI -> Claude Code -> 开发项目仓库`
+
 ## System Context
 
 ```mermaid

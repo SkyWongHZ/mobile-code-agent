@@ -84,5 +84,5 @@ node /tmp/whatever.js
 | P-NODE-5 | `npm run build` + `mobile-code 改 test "<小改动并跑测试>"` 端到端 | build 通过;任务跑通;测试可跑;无回归 | [ ] |
 
 ## 5. 受影响文件
-- `src/tiers.ts`(唯一代码改动)
+- `src/tiers.ts` —— **写本 spec 时**的落点;**后经 Backend 抽象(spec 03),tier 2 的 `allowedTools` 已下沉到 `src/backends/claude.ts`(`claudePermissions`)**,当前实际改动在该文件,`src/tiers.ts` 不再持有 `allowedTools`。
 - 实现后:`npm run build` 重建 `dist/`

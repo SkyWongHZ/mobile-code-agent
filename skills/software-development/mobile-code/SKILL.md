@@ -64,6 +64,10 @@ English aliases also work: `read`/`ask`/`plan` (tier 1); `edit`/`work`/`do`/`fix
 - **commit / push are separate and explicit:** a `改` task only edits files. The user must
   send a separate `提交` (commit) and then `推送` (push). Never auto-commit/push inside a
   change task — the agent has no authority to do so during a task.
+- **Backend choice is transparent to you:** with `--backend codex`, a task may internally
+  create commits (codex's sandbox allows it), but the user-facing flow is unchanged — still
+  a separate `提交` then `推送`. Don't issue extra git commands to "clean up"; `mobile-code
+  提交` normalizes any in-task commits itself. The default `claude` backend cannot commit at all.
 
 ## Permission tiers (allowlist, deny-by-default)
 

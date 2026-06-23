@@ -183,7 +183,7 @@ export async function runWorker(options: WorkerOptions): Promise<void> {
     const maybeTimedOut = (result as { timedOut?: boolean }).timedOut === true;
     status = maybeTimedOut ? "timed_out" : result.exitCode === 0 ? "succeeded" : "failed";
     if (status !== "succeeded" && !maybeTimedOut) {
-      failure = `claude exited with code ${result.exitCode}`;
+      failure = `${options.backend} exited with code ${result.exitCode}`;
     }
   } catch (error) {
     const maybeTimedOut = (error as { timedOut?: boolean }).timedOut === true;

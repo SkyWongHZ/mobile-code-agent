@@ -85,6 +85,29 @@ FEISHU_HOME_CHANNEL="oc_xxxxxxxx"
 Keep both Hermes env and `~/.mobile-code/config` permission-restricted because both store
 the app secret. The webhook-style `FEISHU_WEBHOOK` / `FEISHU_SECRET` config is obsolete.
 
+## Backends (claude / codex)
+
+`mobile-code` runs the coding task through a pluggable backend:
+
+- **`claude` (default):** runs `claude -p` with an explicit `--allowedTools` allowlist.
+  The "can edit, cannot commit/push" guarantee is **strong** — `git commit`/`push` are
+  simply not on the allowlist (deny-by-default).
+- **`codex`:** runs `codex exec` with a tier→sandbox mapping (tier 1 → `read-only`,
+  tier 2 → `workspace-write`).
+
+Select per run with `--backend codex`, or set a default in `~/.mobile-code/config`:
+
+```sh
+DEFAULT_BACKEND="claude" # or "codex"
+```
+
+> ⚠️ **codex no-commit is a weak guarantee.** Under `workspace-write`, codex *can* create
+> its own `git commit` inside the task (it is sandbox-enforced, not allowlist-enforced).
+> mobile-code compensates at **commit time**: `mobile-code 提交` detects a codex self-commit
+> on the `mobile/<job>` branch and `git reset --soft`s back to the job's `startHead`, folding
+> any in-task commits into the single user-confirmed commit. The claude backend needs no such
+> compensation because its allowlist blocks commits outright.
+
 ## Hermes Skill (intent contract)
 
 `mobile-code` ships a Hermes skill so Hermes drives it via a structured intent contract
