@@ -12,17 +12,17 @@ Hermes is only the message entry + router; the real coding is still done by the 
 ## Status: implemented MVP
 
 The repository now contains the TypeScript CLI implementation. The original planning docs are still useful context:
-- `mvp-spec.md` — requirements & design (the authoritative spec)
-- `implementation-plan.md` — step-by-step build order + pitfalls
-- `acceptance.md` — verification checklists (Phase 0 P0-*, Phase 1 P1-*)
+- `docs/mvp-spec.md` — requirements & design (the authoritative spec)
+- `docs/implementation-plan.md` — step-by-step build order + pitfalls
+- `acceptance.md` — verification checklists (Phase 0 P0-*, Phase 1 P1-*) — 注:这些规划文档已归入 `docs/`
 
-**Build in phases, do not implement everything at once** (`mvp-spec.md` §2.1):
+**Build in phases, do not implement everything at once** (`docs/mvp-spec.md` §2.1):
 - **Phase 0 (walking skeleton):** `mobile-code ping` + a synchronous `mobile-code echo <task>` that runs `claude -p` directly, plus `mobile-code detach-probe` to verify detached stdio behavior. Purpose: validate three integration assumptions through real Telegram/Hermes before building anything else — **H1** Hermes routes the message to `mobile-code`, **H2** detach returns immediately (doesn't hang Hermes), **H3** `claude` runs under launchd/detached without auth failure or interactive-prompt hang.
 - **Phase 1:** the rest (async worker + push, lock, branch, tiers, commit/push, log).
 
 ## Planned commands (once scaffolded per the spec)
 
-The project will be a TypeScript CLI built with `tsup` to a single executable file. These come from `implementation-plan.md` / `mvp-spec.md §4.0`:
+The project will be a TypeScript CLI built with `tsup` to a single executable file. These come from `docs/implementation-plan.md` / `docs/mvp-spec.md §4.0`:
 
 ```bash
 npm install
@@ -37,7 +37,7 @@ ln -sf "$PWD/dist/mobile-code.js" ~/.local/bin/mobile-code   # put on PATH (wher
 
 ## Architecture (the big picture)
 
-**Two-process async model is the core design** (`mvp-spec.md §4.1`):
+**Two-process async model is the core design** (`docs/mvp-spec.md §4.1`):
 - The foreground `run` command resolves the project/tier, acquires a per-repo lock, then **detaches a `__worker` subprocess and returns within seconds** so Hermes's terminal call never blocks.
 - The detached `__worker` does the real work (runs `claude -p`, collects results) and **pushes the result to Telegram itself**. This is why results survive even though the foreground call already returned.
 
@@ -50,7 +50,7 @@ Current module split (`src/`): `cli.ts` (commander entry: run / commit / push / 
 ## Conventions & safety model that constrain implementation
 
 - Daily phone UX should prefer intent shortcuts over numeric tiers: `mobile-code 看 <alias> <task>` / `查` / `分析` / `总结` map to tier 1, and `mobile-code 改 <alias> <task>` / `修` / `实现` / `新增` map to tier 2. Keep `-t 1/-t 2` working for scripts and explicit tests.
-- **Permission tiers are an allowlist (deny-by-default), not a denylist.** Tier 2 (default, "can edit, can't commit") passes an explicit `--allowedTools` list and does **not** allow bare `Bash`, so `git commit/push`, `rm`, `sudo`, `curl`, `ssh` are implicitly rejected. Do not "simplify" this back to allowing `Bash` + a denylist — that's bypassable and was deliberately changed (`mvp-spec.md §4.2`). This is a guardrail, not a sandbox.
+- **Permission tiers are an allowlist (deny-by-default), not a denylist.** Tier 2 (default, "can edit, can't commit") passes an explicit `--allowedTools` list and does **not** allow bare `Bash`, so `git commit/push`, `rm`, `sudo`, `curl`, `ssh` are implicitly rejected. Do not "simplify" this back to allowing `Bash` + a denylist — that's bypassable and was deliberately changed (`docs/mvp-spec.md §4.2`). This is a guardrail, not a sandbox.
 - Tier 2 deliberately does **not** allow broad `Bash(npm run:*)`; it only allows `npm test`, `npm run test:*`, and `npm run build` patterns.
 - **commit and push are separate, explicitly-confirmed subcommands.** A `run` task only edits files; the user confirms `mobile-code commit` from their phone, then separately `mobile-code push`. The agent has no authority to commit/push during a task.
 - **Each task runs on a `mobile/<job>` branch** (isolation/rollback), not the user's current branch.
@@ -59,4 +59,4 @@ Current module split (`src/`): `cli.ts` (commander entry: run / commit / push / 
 
 ## Verifying work
 
-Run the relevant checklist in `acceptance.md` (Phase 0 must pass before Phase 1). Many Phase 1 items can be checked locally without Hermes by invoking `mobile-code` directly; the end-to-end items require the Telegram → Hermes path.
+Run the relevant checklist in `docs/acceptance.md` (Phase 0 must pass before Phase 1). Many Phase 1 items can be checked locally without Hermes by invoking `mobile-code` directly; the end-to-end items require the Telegram → Hermes path.
